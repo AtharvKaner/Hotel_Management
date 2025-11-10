@@ -32,7 +32,10 @@ function HotelList({ wishlist, toggleWishlist, isInWishlist, showWishlist, setSh
       try {
         setLoading(true);
         setError(null);
-        const response = await hotelAPI.getAllHotels();
+        const response = await hotelAPI.getAllHotels({
+          ...filters,
+          sortBy: sortBy
+        });
         console.log('API Response:', response);
         
         // Transform backend data to match frontend structure
@@ -71,16 +74,15 @@ function HotelList({ wishlist, toggleWishlist, isInWishlist, showWishlist, setSh
     };
 
     fetchHotels();
-  }, []);
+  }, [filters, sortBy]);
 
-  // Auto-apply filters and sorting when they change
+  // Auto-apply filters when they change
   useEffect(() => {
     if (hotels.length > 0) {
       const filtered = applyFilters(hotels);
-      const sorted = sortHotels(filtered, sortBy);
-      setFilteredHotels(sorted);
+      setFilteredHotels(filtered);
     }
-  }, [filters, sortBy, hotels]);
+  }, [filters, hotels]);
 
   const sortHotels = (hotelsToSort, sortType) => {
     const sorted = [...hotelsToSort];

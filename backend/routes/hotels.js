@@ -14,7 +14,7 @@ router.get('/', async (req, res) => {
       sortBy 
     } = req.query;
 
-    let query = 'SELECT h.Hotel_ID as hotel_id, h.Name as name, h.Location as location, h.Rating as rating, h.No_of_Rooms as total_rooms, h.Contact_Number as phone, h.Email as email, MIN(r.Price) as price_per_night FROM hotel h LEFT JOIN room r ON h.Hotel_ID = r.Hotel_ID WHERE 1=1';
+    let query = 'SELECT h.hotel_id as hotel_id, h.name as name, h.location as location, h.rating as rating, h.total_rooms as total_rooms, h.image_url as image, MIN(r.price_per_night) as price_per_night FROM Hotel h LEFT JOIN Room r ON h.hotel_id = r.hotel_id WHERE 1=1';
     const params = [];
 
     // Filter by location
@@ -30,7 +30,7 @@ router.get('/', async (req, res) => {
     }
 
     // Group by hotel to get minimum price - must include all non-aggregated columns
-    query += ' GROUP BY h.Hotel_ID, h.Name, h.Location, h.Rating, h.No_of_Rooms, h.Contact_Number, h.Email';
+    query += ' GROUP BY h.hotel_id, h.name, h.location, h.rating, h.total_rooms, h.image_url';
 
     // Filter by price range (after grouping)
     let havingClauses = [];
@@ -51,26 +51,26 @@ router.get('/', async (req, res) => {
       switch (sortBy) {
         case 'price-low':
         case 'price_asc':
-          query += ' ORDER BY price_per_night ASC';
+          query += ' ORDER BY MIN(r.price_per_night) ASC';
           break;
         case 'price-high':
         case 'price_desc':
-          query += ' ORDER BY price_per_night DESC';
+          query += ' ORDER BY MIN(r.price_per_night) DESC';
           break;
         case 'rating':
         case 'rating_desc':
-          query += ' ORDER BY h.Rating DESC';
+          query += ' ORDER BY h.rating DESC';
           break;
         case 'name':
         case 'name_asc':
-          query += ' ORDER BY h.Name ASC';
+          query += ' ORDER BY h.name ASC';
           break;
         case 'recommended':
         default:
-          query += ' ORDER BY h.Rating DESC';
+          query += ' ORDER BY h.rating DESC';
       }
     } else {
-      query += ' ORDER BY h.Rating DESC';
+      query += ' ORDER BY h.rating DESC';
     }
 
     const [hotels] = await db.query(query, params);
