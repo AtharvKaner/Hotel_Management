@@ -2,21 +2,92 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/database');
 
+// GET available rooms for a hotel
+router.get('/rooms/:hotelId', async (req, res) => {
+  try {
+    const { hotelId } = req.params;
+    const { checkIn, checkOut } = req.query;
+
+    let query = `
+      SELECT 
+        r.Room_ID,
+        r.Room_No,
+        r.Type,
+        r.Price,
+        r.Status,
+        h.Name as hotel_name
+      FROM room r
+      JOIN hotel h ON r.Hotel_ID = h.Hotel_ID
+      WHERE r.Hotel_ID = ?
+    `;
+
+    const params = [hotelId];
+
+    // Always check if room is available first
+    query += ` AND r.Status = 'Available'`;
+
+    // If dates provided, also check for conflicting bookings
+    if (checkIn && checkOut) {
+      query += ` AND r.Room_ID NOT IN (
+        SELECT Room_ID FROM booking 
+        WHERE Status IN ('Confirmed', 'Checked-In')
+        AND (
+          (Check_in <= ? AND Check_out >= ?) OR
+          (Check_in <= ? AND Check_out >= ?) OR
+          (Check_in >= ? AND Check_out <= ?)
+        )
+      )`;
+      params.push(checkOut, checkOut, checkIn, checkIn, checkIn, checkOut);
+    }
+
+    query += ` ORDER BY r.Type, r.Price`;
+
+    const [rooms] = await db.query(query, params);
+
+    // Group by room type
+    const grouped = rooms.reduce((acc, room) => {
+      if (!acc[room.Type]) {
+        acc[room.Type] = [];
+      }
+      acc[room.Type].push(room);
+      return acc;
+    }, {});
+
+    res.json({
+      success: true,
+      count: rooms.length,
+      data: rooms,
+      grouped: grouped
+    });
+  } catch (error) {
+    console.error('Error fetching rooms:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching rooms',
+      error: error.message
+    });
+  }
+});
+
 // GET all bookings
 router.get('/', async (req, res) => {
   try {
     const [bookings] = await db.query(`
       SELECT 
         b.*,
-        h.name as hotel_name,
-        h.location as hotel_location,
-        c.name as customer_name,
-        c.email as customer_email,
-        c.phone as customer_phone
-      FROM Booking b
-      JOIN Hotel h ON b.hotel_id = h.hotel_id
-      JOIN Customer c ON b.customer_id = c.customer_id
-      ORDER BY b.created_at DESC
+        h.Name as hotel_name,
+        h.Location as hotel_location,
+        CONCAT(c.First_Name, ' ', c.Last_Name) as customer_name,
+        c.Email as customer_email,
+        c.Phone as customer_phone,
+        r.Room_No,
+        r.Type as room_type,
+        r.Price as room_price
+      FROM booking b
+      JOIN hotel h ON b.Room_ID IN (SELECT Room_ID FROM room WHERE Hotel_ID = h.Hotel_ID)
+      JOIN customer c ON b.Customer_ID = c.Customer_ID
+      LEFT JOIN room r ON b.Room_ID = r.Room_ID
+      ORDER BY b.Booking_ID DESC
     `);
 
     res.json({
@@ -80,84 +151,90 @@ router.post('/', async (req, res) => {
     await connection.beginTransaction();
 
     const {
-      hotelId,
-      guestName,
-      guestEmail,
-      guestPhone,
-      checkIn,
-      checkOut,
-      guests,
       roomId,
-      specialRequests,
-      totalPrice
+      customerId,
+      checkIn,
+      checkOut
     } = req.body;
 
     // Validation
-    if (!hotelId || !guestName || !guestEmail || !checkIn || !checkOut || !guests) {
+    if (!roomId || !customerId || !checkIn || !checkOut) {
+      await connection.rollback();
       return res.status(400).json({
         success: false,
-        message: 'Missing required fields: hotelId, guestName, guestEmail, checkIn, checkOut, guests'
+        message: 'Missing required fields: roomId, customerId, checkIn, checkOut'
       });
     }
 
-    // Check or create customer
-    let [customers] = await connection.query(
-      'SELECT customer_id FROM Customer WHERE email = ?',
-      [guestEmail]
+    // Check if room is available
+    const [room] = await connection.query(
+      'SELECT * FROM room WHERE Room_ID = ? AND Status = "Available"',
+      [roomId]
     );
 
-    let customerId;
-    if (customers.length > 0) {
-      customerId = customers[0].customer_id;
-      // Update customer info
-      await connection.query(
-        'UPDATE Customer SET name = ?, phone = ? WHERE customer_id = ?',
-        [guestName, guestPhone || '', customerId]
-      );
-    } else {
-      // Create new customer
-      const [result] = await connection.query(
-        'INSERT INTO Customer (name, email, phone) VALUES (?, ?, ?)',
-        [guestName, guestEmail, guestPhone || '']
-      );
-      customerId = result.insertId;
+    if (room.length === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: 'Room is not available'
+      });
     }
 
-    // Generate booking number
-    const bookingNumber = `BK${Date.now()}${Math.floor(Math.random() * 1000)}`;
+    // Check for conflicting bookings
+    const [conflicts] = await connection.query(
+      `SELECT * FROM booking 
+       WHERE Room_ID = ? 
+       AND Status IN ('Confirmed', 'Checked-In')
+       AND (
+         (Check_in <= ? AND Check_out >= ?) OR
+         (Check_in <= ? AND Check_out >= ?) OR
+         (Check_in >= ? AND Check_out <= ?)
+       )`,
+      [roomId, checkOut, checkOut, checkIn, checkIn, checkIn, checkOut]
+    );
+
+    if (conflicts.length > 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        success: false,
+        message: 'Room is already booked for these dates'
+      });
+    }
 
     // Create booking
     const [bookingResult] = await connection.query(
-      `INSERT INTO Booking 
-       (booking_number, hotel_id, room_id, customer_id, check_in, check_out, guests, total_price, special_requests, status) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed')`,
-      [bookingNumber, hotelId, roomId || null, customerId, checkIn, checkOut, guests, totalPrice || 0, specialRequests || '']
+      `INSERT INTO booking (Customer_ID, Room_ID, Check_in, Check_out, Status) 
+       VALUES (?, ?, ?, ?, 'Confirmed')`,
+      [customerId, roomId, checkIn, checkOut]
     );
 
     const bookingId = bookingResult.insertId;
 
-    // Update room status if room is specified
-    if (roomId) {
-      await connection.query(
-        'UPDATE Room SET status = "occupied" WHERE room_id = ?',
-        [roomId]
-      );
-    }
+    // Update room status to Booked
+    await connection.query(
+      'UPDATE room SET Status = "Booked" WHERE Room_ID = ?',
+      [roomId]
+    );
 
     await connection.commit();
 
     // Fetch the created booking with joined data
-    const [newBooking] = await connection.query(`
+    const [newBooking] = await db.query(`
       SELECT 
         b.*,
-        h.name as hotel_name,
-        h.location as hotel_location,
-        c.name as customer_name,
-        c.email as customer_email
-      FROM Booking b
-      JOIN Hotel h ON b.hotel_id = h.hotel_id
-      JOIN Customer c ON b.customer_id = c.customer_id
-      WHERE b.booking_id = ?
+        h.Name as hotel_name,
+        h.Location as hotel_location,
+        CONCAT(c.First_Name, ' ', c.Last_Name) as customer_name,
+        c.Email as customer_email,
+        c.Phone as customer_phone,
+        r.Room_No,
+        r.Type as room_type,
+        r.Price as room_price
+      FROM booking b
+      JOIN room r ON b.Room_ID = r.Room_ID
+      JOIN hotel h ON r.Hotel_ID = h.Hotel_ID
+      JOIN customer c ON b.Customer_ID = c.Customer_ID
+      WHERE b.Booking_ID = ?
     `, [bookingId]);
 
     res.status(201).json({
@@ -217,18 +294,14 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE booking (cancel)
+// 2️⃣ CANCEL booking (TASK 2: BOOKING PAGE - Trigger will auto-update room status)
 router.delete('/:id', async (req, res) => {
-  const connection = await db.getConnection();
-  
   try {
-    await connection.beginTransaction();
-
     const bookingId = parseInt(req.params.id);
 
-    // Get booking details
-    const [booking] = await connection.query(
-      'SELECT room_id FROM Booking WHERE booking_id = ?',
+    // Get booking details before cancellation
+    const [booking] = await db.query(
+      'SELECT Room_ID, Status FROM booking WHERE Booking_ID = ?',
       [bookingId]
     );
 
@@ -239,66 +312,120 @@ router.delete('/:id', async (req, res) => {
       });
     }
 
-    // Update booking status to cancelled
-    await connection.query(
-      'UPDATE Booking SET status = "cancelled" WHERE booking_id = ?',
+    // Update booking status to Cancelled
+    // Trigger will automatically update room status to 'Available'
+    await db.query(
+      'UPDATE booking SET Status = "Cancelled" WHERE Booking_ID = ?',
       [bookingId]
     );
 
-    // Update room status if room exists
-    if (booking[0].room_id) {
-      await connection.query(
-        'UPDATE Room SET status = "available" WHERE room_id = ?',
-        [booking[0].room_id]
-      );
-    }
-
-    await connection.commit();
-
     res.json({
       success: true,
-      message: 'Booking cancelled successfully'
+      message: 'Booking cancelled successfully. Room status updated by trigger.',
+      data: {
+        bookingId: bookingId,
+        roomId: booking[0].Room_ID
+      }
     });
   } catch (error) {
-    await connection.rollback();
     console.error('Error cancelling booking:', error);
     res.status(500).json({
       success: false,
       message: 'Error cancelling booking',
       error: error.message
     });
-  } finally {
-    connection.release();
   }
 });
 
-// GET bookings by email
-router.get('/user/:email', async (req, res) => {
+// 2️⃣ CHECKOUT booking (TASK 2: BOOKING PAGE - Trigger will auto-update room status)
+router.put('/:id/checkout', async (req, res) => {
   try {
-    const [bookings] = await db.query(`
-      SELECT 
-        b.*,
-        h.name as hotel_name,
-        h.location as hotel_location,
-        c.name as customer_name,
-        c.email as customer_email
-      FROM Booking b
-      JOIN Hotel h ON b.hotel_id = h.hotel_id
-      JOIN Customer c ON b.customer_id = c.customer_id
-      WHERE c.email = ?
-      ORDER BY b.created_at DESC
-    `, [req.params.email]);
+    const bookingId = parseInt(req.params.id);
+
+    // Update booking status to Checked-Out
+    // Trigger will automatically update room status to 'Available'
+    const [result] = await db.query(
+      'UPDATE booking SET Status = "Checked-Out" WHERE Booking_ID = ?',
+      [bookingId]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Booking not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Booking checked out successfully. Room status updated by trigger.'
+    });
+  } catch (error) {
+    console.error('Error checking out:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error checking out',
+      error: error.message
+    });
+  }
+});
+
+// GET bookings for a customer (Dashboard view)
+router.get('/customer/:customerId', async (req, res) => {
+  try {
+    const customerId = req.params.customerId;
+    
+    // Try to use Booking_Details view first, fall back to manual join if view doesn't exist
+    let bookings;
+    try {
+      // Attempt to query from Booking_Details view
+      [bookings] = await db.query(`
+        SELECT * FROM Booking_Details 
+        WHERE Customer_ID = ?
+        ORDER BY Check_in DESC
+      `, [customerId]);
+    } catch (viewError) {
+      // If view doesn't exist, use manual join query
+      console.log('Booking_Details view not found, using manual query');
+      [bookings] = await db.query(`
+        SELECT 
+          b.Booking_ID,
+          b.Check_in,
+          b.Check_out,
+          b.Status,
+          h.Name as Hotel_Name,
+          h.Location as Hotel_Location,
+          h.Contact_Number as Hotel_Contact,
+          r.Room_No,
+          r.Type as Room_Type,
+          r.Price as Room_Price,
+          CONCAT(c.First_Name, ' ', c.Last_Name) as Customer_Name,
+          c.Email as Customer_Email,
+          c.Phone as Customer_Phone,
+          p.Amount as Payment_Amount,
+          p.Method as Payment_Method,
+          p.Payment_Date
+        FROM booking b
+        JOIN room r ON b.Room_ID = r.Room_ID
+        JOIN hotel h ON r.Hotel_ID = h.Hotel_ID
+        JOIN customer c ON b.Customer_ID = c.Customer_ID
+        LEFT JOIN payment p ON b.Booking_ID = p.Booking_ID
+        WHERE b.Customer_ID = ?
+        ORDER BY b.Check_in DESC
+      `, [customerId]);
+    }
 
     res.json({
       success: true,
       count: bookings.length,
-      data: bookings
+      data: bookings,
+      message: bookings.length === 0 ? 'No bookings found' : undefined
     });
   } catch (error) {
-    console.error('Error fetching user bookings:', error);
+    console.error('Error fetching customer bookings:', error);
     res.status(500).json({
       success: false,
-      message: 'Error fetching user bookings',
+      message: 'Error fetching customer bookings',
       error: error.message
     });
   }

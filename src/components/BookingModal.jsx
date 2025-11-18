@@ -1,16 +1,50 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 function BookingModal({ hotel, onClose, onConfirm }) {
+  const navigate = useNavigate();
+  const [step, setStep] = useState(1); // 1: Select Room, 2: Guest Details, 3: Confirmation
+  const [rooms, setRooms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [bookingSuccess, setBookingSuccess] = useState(false);
+  const [bookingData, setBookingData] = useState(null);
+  
   const [formData, setFormData] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    phone: '',
     checkIn: '',
     checkOut: '',
-    guests: 2,
-    specialRequests: ''
+    selectedRoom: null,
+    guests: 1
   });
+
+  // Fetch available rooms when dates change
+  useEffect(() => {
+    if (formData.checkIn && formData.checkOut && step === 1) {
+      fetchAvailableRooms();
+    }
+  }, [formData.checkIn, formData.checkOut, step]);
+
+  const fetchAvailableRooms = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/bookings/rooms/${hotel.id}?checkIn=${formData.checkIn}&checkOut=${formData.checkOut}`
+      );
+      const data = await response.json();
+      
+      if (data.success) {
+        setRooms(data.data);
+      } else {
+        setError('Failed to load rooms');
+      }
+    } catch (err) {
+      console.error('Error fetching rooms:', err);
+      setError('Failed to connect to server');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleChange = (e) => {
     setFormData({
@@ -19,9 +53,12 @@ function BookingModal({ hotel, onClose, onConfirm }) {
     });
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onConfirm({ ...formData, hotel });
+  const selectRoom = (room) => {
+    setFormData({
+      ...formData,
+      selectedRoom: room
+    });
+    setStep(2);
   };
 
   const calculateNights = () => {
@@ -35,17 +72,125 @@ function BookingModal({ hotel, onClose, onConfirm }) {
   };
 
   const calculateTotal = () => {
-    return hotel.price * calculateNights();
+    if (formData.selectedRoom) {
+      return parseFloat(formData.selectedRoom.Price) * calculateNights();
+    }
+    return 0;
   };
 
+  const handleConfirmBooking = async () => {
+    try {
+      const user = JSON.parse(localStorage.getItem('user') || '{}');
+      
+      if (!user.customerId) {
+        setError('Please login to make a booking');
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      setError('');
+      
+      const response = await fetch('http://localhost:5000/api/bookings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          roomId: formData.selectedRoom.Room_ID,
+          customerId: user.customerId,
+          checkIn: formData.checkIn,
+          checkOut: formData.checkOut
+        }),
+      });
+
+      const data = await response.json();
+      setLoading(false);
+
+      if (data.success) {
+        console.log('Booking successful, setting bookingSuccess to true');
+        setBookingSuccess(true);
+        setBookingData(data.data);
+        // Don't call onConfirm here - we'll handle it when user clicks a button in success modal
+      } else {
+        setError(data.message || 'Booking failed. Please try again.');
+      }
+    } catch (err) {
+      console.error('Booking error:', err);
+      setLoading(false);
+      setError('Could not connect to server. Please try again.');
+    }
+  };
+
+  // If booking successful, show success modal
+  if (bookingSuccess) {
+    console.log('Rendering success modal');
+    return (
+      <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+        <div className="bg-white rounded-lg shadow-xl max-w-sm w-full p-6">
+          <div className="flex items-center justify-center w-16 h-16 mx-auto bg-green-100 rounded-full mb-4">
+            <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+          
+          <h3 className="text-xl font-bold text-gray-900 text-center mb-2">
+            Hotel Booked!
+          </h3>
+          
+          <p className="text-gray-600 text-center mb-6 text-sm">
+            Your booking has been confirmed successfully.
+          </p>
+
+          <div className="flex flex-col gap-2">
+            <button
+              onClick={() => {
+                onClose();
+                navigate('/my-bookings');
+              }}
+              className="w-full px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors"
+            >
+              View Booking Details
+            </button>
+            <button
+              onClick={() => {
+                onClose();
+                navigate('/');
+              }}
+              className="w-full px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg transition-colors"
+            >
+              Return to Home
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Get today's date in YYYY-MM-DD format
+  const today = new Date().toISOString().split('T')[0];
+
+  // Group rooms by type
+  const groupedRooms = rooms.reduce((acc, room) => {
+    if (!acc[room.Type]) {
+      acc[room.Type] = [];
+    }
+    acc[room.Type].push(room);
+    return acc;
+  }, {});
+
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div className="bg-white/95 backdrop-blur-md rounded-3xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-white/20 animate-scale-in">
-        <div className="sticky top-0 bg-gradient-to-r from-primary-600 via-accent-600 to-primary-700 px-6 py-6 flex justify-between items-center rounded-t-3xl">
-          <h2 className="text-2xl font-display font-bold text-white text-shadow">Complete Your Booking</h2>
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+        {/* Header */}
+        <div className="sticky top-0 bg-blue-600 px-6 py-4 flex justify-between items-center rounded-t-xl">
+          <div>
+            <h2 className="text-2xl font-bold text-white">Book Your Stay</h2>
+            <p className="text-blue-100 text-sm">{hotel.name}</p>
+          </div>
           <button
             onClick={onClose}
-            className="text-white/80 hover:text-white hover:bg-white/20 rounded-full p-2 transition-all duration-300 hover:rotate-90"
+            className="text-white hover:bg-white/20 rounded-full p-2 transition"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -53,236 +198,233 @@ function BookingModal({ hotel, onClose, onConfirm }) {
           </button>
         </div>
 
-        <div className="p-8">
-          <div className="relative bg-gradient-to-r from-primary-50 via-accent-50 to-primary-50 rounded-2xl p-6 mb-8 border border-primary-100 animate-slide-up">
-            <div className="absolute inset-0 bg-gradient-to-r from-primary-100/30 to-accent-100/30 rounded-2xl blur opacity-70"></div>
-            <div className="relative flex items-center space-x-6">
-              <div className="relative">
-                <div className="absolute inset-0 bg-gradient-to-r from-primary-600 to-accent-600 rounded-2xl blur opacity-30"></div>
-                <img
-                  src={hotel.image}
-                  alt={hotel.name}
-                  className="relative w-32 h-32 object-cover rounded-2xl shadow-lg"
-                />
+        {/* Progress Steps */}
+        <div className="bg-gray-50 px-6 py-4 border-b">
+          <div className="flex items-center justify-center space-x-4">
+            <div className={`flex items-center ${step >= 1 ? 'text-blue-600' : 'text-gray-400'}`}>
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step >= 1 ? 'bg-blue-600 text-white' : 'bg-gray-300'}`}>
+                1
               </div>
-              <div className="flex-1">
-                <h3 className="font-display font-bold text-2xl text-secondary-900 mb-2">{hotel.name}</h3>
-                <div className="flex items-center text-secondary-600 mb-3">
-                  <svg className="w-5 h-5 mr-2 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                  </svg>
-                  <span className="font-medium">{hotel.location}</span>
-                </div>
-                <div className="bg-gradient-to-r from-primary-600 to-accent-600 text-white px-4 py-2 rounded-xl inline-flex items-center font-bold text-lg shadow-lg">
-                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
-                  </svg>
-                  ${hotel.price}/night
-                </div>
+              <span className="ml-2 font-medium">Select Room</span>
+            </div>
+            <div className="w-16 h-0.5 bg-gray-300"></div>
+            <div className={`flex items-center ${step >= 2 ? 'text-blue-600' : 'text-gray-400'}`}>
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step >= 2 ? 'bg-blue-600 text-white' : 'bg-gray-300'}`}>
+                2
               </div>
+              <span className="ml-2 font-medium">Confirm</span>
             </div>
           </div>
+        </div>
 
-          <form onSubmit={handleSubmit}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-              <div className="animate-slide-up animate-stagger-1">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                  <span>First Name *</span>
-                </label>
-                <input
-                  type="text"
-                  name="firstName"
-                  required
-                  value={formData.firstName}
-                  onChange={handleChange}
-                  className="input-elegant"
-                />
-              </div>
-              <div className="animate-slide-up animate-stagger-2">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                  <span>Last Name *</span>
-                </label>
-                <input
-                  type="text"
-                  name="lastName"
-                  required
-                  value={formData.lastName}
-                  onChange={handleChange}
-                  className="input-elegant"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-              <div className="animate-slide-up animate-stagger-3">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207" />
-                  </svg>
-                  <span>Email *</span>
-                </label>
-                <input
-                  type="email"
-                  name="email"
-                  required
-                  value={formData.email}
-                  onChange={handleChange}
-                  className="input-elegant"
-                />
-              </div>
-              <div className="animate-slide-up animate-stagger-4">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-                  </svg>
-                  <span>Phone *</span>
-                </label>
-                <input
-                  type="tel"
-                  name="phone"
-                  required
-                  value={formData.phone}
-                  onChange={handleChange}
-                  className="input-elegant"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-              <div className="animate-slide-up animate-stagger-1">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3a1 1 0 011-1h6a1 1 0 011 1v4h3a1 1 0 011 1v8a1 1 0 01-1 1H5a1 1 0 01-1-1V8a1 1 0 011-1h3z" />
-                  </svg>
-                  <span>Check-in *</span>
-                </label>
-                <input
-                  type="date"
-                  name="checkIn"
-                  required
-                  value={formData.checkIn}
-                  onChange={handleChange}
-                  className="input-elegant"
-                />
-              </div>
-              <div className="animate-slide-up animate-stagger-2">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3a1 1 0 011-1h6a1 1 0 011 1v4h3a1 1 0 011 1v8a1 1 0 01-1 1H5a1 1 0 01-1-1V8a1 1 0 011-1h3z" />
-                  </svg>
-                  <span>Check-out *</span>
-                </label>
-                <input
-                  type="date"
-                  name="checkOut"
-                  required
-                  value={formData.checkOut}
-                  onChange={handleChange}
-                  className="input-elegant"
-                />
-              </div>
-              <div className="animate-slide-up animate-stagger-3">
-                <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                  <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
-                  </svg>
-                  <span>Guests *</span>
-                </label>
-                <select
-                  name="guests"
-                  value={formData.guests}
-                  onChange={handleChange}
-                  className="input-elegant"
-                >
-                  {[1, 2, 3, 4, 5, 6].map(num => (
-                    <option key={num} value={num}>{num}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="mb-8 animate-slide-up animate-stagger-4">
-              <label className="block text-sm font-semibold text-secondary-700 mb-3 flex items-center space-x-2">
-                <svg className="w-5 h-5 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
-                </svg>
-                <span>Special Requests</span>
-              </label>
-              <textarea
-                name="specialRequests"
-                value={formData.specialRequests}
-                onChange={handleChange}
-                rows="3"
-                className="input-elegant resize-none"
-                placeholder="Any special requests or preferences..."
-              />
-            </div>
-
-            {calculateNights() > 0 && (
-              <div className="bg-gradient-to-r from-primary-50 via-accent-50 to-primary-50 border border-primary-200 rounded-2xl p-6 mb-8 shadow-lg animate-scale-in">
-                <h4 className="text-lg font-display font-bold text-secondary-900 mb-4 flex items-center space-x-2">
-                  <svg className="w-6 h-6 text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                  </svg>
-                  <span>Booking Summary</span>
-                </h4>
-                <div className="space-y-3">
-                  <div className="flex justify-between items-center">
-                    <span className="text-secondary-700 font-medium">Price per night:</span>
-                    <span className="font-bold text-lg text-primary-700">${hotel.price}</span>
+        {/* Content */}
+        <div className="p-6">
+          {/* Step 1: Select Room */}
+          {step === 1 && (
+            <div className="space-y-6">
+              {/* Date Selection */}
+              <div className="bg-blue-50 p-4 rounded-lg">
+                <h3 className="text-lg font-semibold mb-4">Select Your Dates</h3>
+                <div className="grid md:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Check-in Date
+                    </label>
+                    <input
+                      type="date"
+                      name="checkIn"
+                      value={formData.checkIn}
+                      onChange={handleChange}
+                      min={today}
+                      required
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                    />
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-secondary-700 font-medium">Number of nights:</span>
-                    <span className="font-bold text-lg text-accent-700">{calculateNights()}</span>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Check-out Date
+                    </label>
+                    <input
+                      type="date"
+                      name="checkOut"
+                      value={formData.checkOut}
+                      onChange={handleChange}
+                      min={formData.checkIn || today}
+                      required
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                    />
                   </div>
-                  <div className="border-t border-primary-200 pt-3 mt-3 flex justify-between items-center">
-                    <span className="text-xl font-display font-bold text-secondary-900">Total:</span>
-                    <div className="text-right">
-                      <div className="text-2xl font-bold bg-gradient-to-r from-primary-600 to-accent-600 bg-clip-text text-transparent">
-                        ${calculateTotal()}
-                      </div>
-                      <div className="text-sm text-secondary-600">
-                        ({calculateNights()} nights × ${hotel.price})
-                      </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Guests
+                    </label>
+                    <select
+                      name="guests"
+                      value={formData.guests}
+                      onChange={handleChange}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
+                    >
+                      {[1, 2, 3, 4].map(num => (
+                        <option key={num} value={num}>{num} {num === 1 ? 'Guest' : 'Guests'}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {calculateNights() > 0 && (
+                  <div className="mt-4 text-center text-sm text-gray-600">
+                    <span className="font-semibold">{calculateNights()}</span> night{calculateNights() !== 1 ? 's' : ''}
+                  </div>
+                )}
+              </div>
+
+              {/* Available Rooms */}
+              {formData.checkIn && formData.checkOut ? (
+                <div>
+                  <h3 className="text-lg font-semibold mb-4">Available Rooms</h3>
+                  
+                  {error && (
+                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
+                      {error}
                     </div>
+                  )}
+
+                  {loading ? (
+                    <div className="text-center py-8">
+                      <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+                      <p className="mt-2 text-gray-600">Loading available rooms...</p>
+                    </div>
+                  ) : rooms.length === 0 ? (
+                    <div className="text-center py-8 text-gray-500">
+                      No rooms available for selected dates
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      {Object.entries(groupedRooms).map(([type, typeRooms]) => (
+                        <div key={type} className="border rounded-lg p-4">
+                          <h4 className="text-xl font-semibold mb-3 text-gray-800">{type}</h4>
+                          <div className="grid md:grid-cols-2 gap-4">
+                            {typeRooms.map((room) => (
+                              <div
+                                key={room.Room_ID}
+                                className="border border-gray-200 rounded-lg p-4 hover:border-blue-500 hover:shadow-md transition cursor-pointer"
+                                onClick={() => selectRoom(room)}
+                              >
+                                <div className="flex justify-between items-start mb-2">
+                                  <div>
+                                    <div className="font-semibold text-gray-900">Room {room.Room_No}</div>
+                                    <div className="text-sm text-gray-600">{room.Type}</div>
+                                  </div>
+                                  <span className={`px-2 py-1 rounded text-xs font-medium ${
+                                    room.Status === 'Available' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
+                                  }`}>
+                                    {room.Status}
+                                  </span>
+                                </div>
+                                <div className="mt-3 flex justify-between items-center">
+                                  <div>
+                                    <div className="text-2xl font-bold text-blue-600">₹{parseFloat(room.Price).toLocaleString()}</div>
+                                    <div className="text-xs text-gray-500">per night</div>
+                                  </div>
+                                  <button className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition">
+                                    Select
+                                  </button>
+                                </div>
+                                {calculateNights() > 0 && (
+                                  <div className="mt-2 pt-2 border-t text-sm text-gray-600">
+                                    Total: <span className="font-semibold text-gray-900">₹{(parseFloat(room.Price) * calculateNights()).toLocaleString()}</span>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-center py-8 text-gray-500">
+                  Please select check-in and check-out dates to view available rooms
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Step 2: Confirmation */}
+          {step === 2 && formData.selectedRoom && (
+            <div className="space-y-6">
+              <div className="bg-blue-50 p-6 rounded-lg">
+                <h3 className="text-xl font-semibold mb-4">Booking Summary</h3>
+                
+                <div className="space-y-3">
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Hotel:</span>
+                    <span className="font-semibold">{hotel.name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Room Type:</span>
+                    <span className="font-semibold">{formData.selectedRoom.Type}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Room Number:</span>
+                    <span className="font-semibold">{formData.selectedRoom.Room_No}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Check-in:</span>
+                    <span className="font-semibold">{new Date(formData.checkIn).toLocaleDateString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Check-out:</span>
+                    <span className="font-semibold">{new Date(formData.checkOut).toLocaleDateString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Nights:</span>
+                    <span className="font-semibold">{calculateNights()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-600">Guests:</span>
+                    <span className="font-semibold">{formData.guests}</span>
+                  </div>
+                  <div className="flex justify-between pt-3 border-t-2 border-blue-200">
+                    <span className="text-lg font-semibold text-gray-800">Total Amount:</span>
+                    <span className="text-2xl font-bold text-blue-600">₹{calculateTotal().toLocaleString()}</span>
                   </div>
                 </div>
               </div>
-            )}
 
-            <div className="flex flex-col md:flex-row space-y-4 md:space-y-0 md:space-x-6">
-              <button
-                type="button"
-                onClick={onClose}
-                className="btn-secondary flex-1"
-              >
-                <span className="flex items-center justify-center space-x-2">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                  <span>Cancel</span>
-                </span>
-              </button>
-              <button
-                type="submit"
-                className="group flex-1 relative overflow-hidden bg-gradient-to-r from-success-600 to-primary-700 hover:from-success-700 hover:to-primary-800 text-white font-bold py-4 px-8 rounded-xl shadow-2xl hover:shadow-success-500/25 transform hover:scale-105 transition-all duration-300"
-              >
-                <span className="relative z-10 flex items-center justify-center space-x-2">
-                  <svg className="w-6 h-6 transform group-hover:rotate-12 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span>Confirm Booking</span>
-                </span>
-                <div className="absolute inset-0 bg-gradient-to-r from-accent-600 to-success-700 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-              </button>
+              {error && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+                  {error}
+                </div>
+              )}
+
+              <div className="flex space-x-4">
+                <button
+                  onClick={() => {
+                    setStep(1);
+                    setError('');
+                  }}
+                  disabled={loading}
+                  className="flex-1 px-6 py-3 border border-gray-300 rounded-md hover:bg-gray-50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Back
+                </button>
+                <button
+                  onClick={handleConfirmBooking}
+                  disabled={loading}
+                  className="flex-1 px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition disabled:bg-blue-400 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  {loading && (
+                    <svg className="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                  )}
+                  {loading ? 'Processing...' : 'Confirm Booking'}
+                </button>
+              </div>
             </div>
-          </form>
+          )}
         </div>
       </div>
     </div>

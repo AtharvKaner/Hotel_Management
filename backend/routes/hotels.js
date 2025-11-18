@@ -14,7 +14,7 @@ router.get('/', async (req, res) => {
       sortBy 
     } = req.query;
 
-    let query = 'SELECT h.hotel_id as hotel_id, h.name as name, h.location as location, h.rating as rating, h.total_rooms as total_rooms, h.image_url as image, MIN(r.price_per_night) as price_per_night FROM Hotel h LEFT JOIN Room r ON h.hotel_id = r.hotel_id WHERE 1=1';
+    let query = 'SELECT h.Hotel_ID as hotel_id, h.Name as name, h.Location as location, h.Rating as rating, h.No_of_Rooms as total_rooms, h.Contact_Number as phone, h.Email as email, h.image_url, MIN(r.Price) as price_per_night FROM hotel h LEFT JOIN room r ON h.Hotel_ID = r.Hotel_ID WHERE 1=1';
     const params = [];
 
     // Filter by location
@@ -30,7 +30,7 @@ router.get('/', async (req, res) => {
     }
 
     // Group by hotel to get minimum price - must include all non-aggregated columns
-    query += ' GROUP BY h.hotel_id, h.name, h.location, h.rating, h.total_rooms, h.image_url';
+    query += ' GROUP BY h.Hotel_ID, h.Name, h.Location, h.Rating, h.No_of_Rooms, h.Contact_Number, h.Email, h.image_url';
 
     // Filter by price range (after grouping)
     let havingClauses = [];
@@ -81,7 +81,7 @@ router.get('/', async (req, res) => {
       id: hotel.hotel_id,
       price: hotel.price_per_night || 0,
       reviews: 0, // Your DB doesn't have review count
-      image_url: `https://images.pexels.com/photos/258154/pexels-photo-258154.jpeg?auto=compress&cs=tinysrgb&w=800`, // Default image
+      image_url: hotel.image_url || `https://images.pexels.com/photos/258154/pexels-photo-258154.jpeg?auto=compress&cs=tinysrgb&w=800`, // Use DB image or default
       amenities: '[]', // Your DB doesn't have amenities field
       description: `Welcome to ${hotel.name} located in ${hotel.location}. Contact: ${hotel.phone}`,
       check_in_time: '3:00 PM',
@@ -103,6 +103,69 @@ router.get('/', async (req, res) => {
   }
 });
 
+// 1️⃣ GET all hotels with their rooms (TASK 1: HOTEL PAGE)
+router.get('/with-rooms', async (req, res) => {
+  try {
+    const { hotelId } = req.query;
+    
+    let query = `
+      SELECT h.Hotel_ID, h.Name AS Hotel_Name, h.Location, h.Rating, 
+             r.Room_ID, r.Room_No, r.Type, r.Price, r.Status
+      FROM Room r 
+      JOIN Hotel h ON r.Hotel_ID = h.Hotel_ID
+    `;
+    const params = [];
+
+    if (hotelId) {
+      query += ' WHERE h.Hotel_ID = ?';
+      params.push(hotelId);
+    }
+
+    query += ' ORDER BY h.Hotel_ID, r.Type, r.Room_No';
+
+    const [rows] = await db.query(query, params);
+
+    // Group rooms by hotel
+    const hotelsMap = {};
+    rows.forEach(row => {
+      if (!hotelsMap[row.Hotel_ID]) {
+        hotelsMap[row.Hotel_ID] = {
+          Hotel_ID: row.Hotel_ID,
+          Hotel_Name: row.Hotel_Name,
+          Location: row.Location,
+          Rating: row.Rating,
+          rooms: []
+        };
+      }
+      
+      if (row.Room_ID) {
+        hotelsMap[row.Hotel_ID].rooms.push({
+          Room_ID: row.Room_ID,
+          Room_No: row.Room_No,
+          Type: row.Type,
+          Price: parseFloat(row.Price),
+          Status: row.Status
+        });
+      }
+    });
+
+    const hotels = Object.values(hotelsMap);
+
+    res.json({
+      success: true,
+      count: hotels.length,
+      data: hotels
+    });
+  } catch (error) {
+    console.error('Error fetching hotels with rooms:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching hotels with rooms',
+      error: error.message
+    });
+  }
+});
+
 // GET single hotel by ID
 router.get('/:id', async (req, res) => {
   try {
@@ -110,11 +173,11 @@ router.get('/:id', async (req, res) => {
     const [hotels] = await db.query(
       `SELECT h.Hotel_ID as hotel_id, h.Name as name, h.Location as location, 
        h.Rating as rating, h.No_of_Rooms as total_rooms, h.Contact_Number as phone, 
-       h.Email as email, MIN(r.Price) as price_per_night 
+       h.Email as email, h.image_url, MIN(r.Price) as price_per_night 
        FROM hotel h 
        LEFT JOIN room r ON h.Hotel_ID = r.Hotel_ID 
        WHERE h.Hotel_ID = ? 
-       GROUP BY h.Hotel_ID`, 
+       GROUP BY h.Hotel_ID, h.image_url`, 
       [hotelId]
     );
 
@@ -130,7 +193,7 @@ router.get('/:id', async (req, res) => {
       id: hotels[0].hotel_id,
       price: hotels[0].price_per_night || 0,
       reviews: 0,
-      image_url: `https://images.pexels.com/photos/258154/pexels-photo-258154.jpeg?auto=compress&cs=tinysrgb&w=800`,
+      image_url: hotels[0].image_url || `https://images.pexels.com/photos/258154/pexels-photo-258154.jpeg?auto=compress&cs=tinysrgb&w=800`,
       amenities: '[]',
       description: `Welcome to ${hotels[0].name} located in ${hotels[0].location}. Contact: ${hotels[0].phone}`,
       check_in_time: '3:00 PM',
@@ -253,7 +316,7 @@ router.delete('/:id', async (req, res) => {
 router.get('/:id/rooms', async (req, res) => {
   try {
     const hotelId = parseInt(req.params.id);
-    const [rooms] = await db.query('SELECT * FROM Room WHERE hotel_id = ? AND status = "available"', [hotelId]);
+    const [rooms] = await db.query('SELECT * FROM room WHERE Hotel_ID = ? AND Status = "available"', [hotelId]);
 
     res.json({
       success: true,
@@ -277,7 +340,7 @@ router.get('/:id/availability', async (req, res) => {
     const { check_in, check_out } = req.query;
 
     // Get total rooms
-    const [hotel] = await db.query('SELECT total_rooms FROM Hotel WHERE hotel_id = ?', [hotelId]);
+    const [hotel] = await db.query('SELECT No_of_Rooms as total_rooms FROM hotel WHERE Hotel_ID = ?', [hotelId]);
     
     if (hotel.length === 0) {
       return res.status(404).json({
@@ -288,7 +351,7 @@ router.get('/:id/availability', async (req, res) => {
 
     // Get available rooms
     const [availableRooms] = await db.query(
-      'SELECT COUNT(*) as count FROM Room WHERE hotel_id = ? AND status = "available"',
+      'SELECT COUNT(*) as count FROM room WHERE Hotel_ID = ? AND Status = "available"',
       [hotelId]
     );
 

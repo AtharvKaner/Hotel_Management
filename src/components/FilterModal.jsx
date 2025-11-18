@@ -14,7 +14,7 @@ const FilterModal = ({ filters, onFiltersChange, onClose, isOpen }) => {
 
   const handleClearFilters = () => {
     const clearedFilters = {
-      priceRange: [0, 1000],
+      priceRange: [0, 20000],
       rating: 0,
       location: '',
       amenities: []
@@ -90,8 +90,8 @@ const FilterModal = ({ filters, onFiltersChange, onClose, isOpen }) => {
                   <input
                     type="range"
                     min="0"
-                    max="1000"
-                    step="25"
+                    max="20000"
+                    step="500"
                     value={localFilters.priceRange[0]}
                     onChange={(e) => setLocalFilters(prev => ({
                       ...prev,
@@ -99,15 +99,15 @@ const FilterModal = ({ filters, onFiltersChange, onClose, isOpen }) => {
                     }))}
                     className="w-full h-2 bg-secondary-200 rounded-lg appearance-none cursor-pointer slider"
                   />
-                  <div className="text-sm text-secondary-500 mt-1">${localFilters.priceRange[0]}</div>
+                  <div className="text-sm text-secondary-500 mt-1">₹{localFilters.priceRange[0]}</div>
                 </div>
                 <div className="flex-1">
                   <label className="block text-sm font-medium text-secondary-600 mb-2">Max Price</label>
                   <input
                     type="range"
                     min="0"
-                    max="1000"
-                    step="25"
+                    max="20000"
+                    step="500"
                     value={localFilters.priceRange[1]}
                     onChange={(e) => setLocalFilters(prev => ({
                       ...prev,
@@ -115,12 +115,12 @@ const FilterModal = ({ filters, onFiltersChange, onClose, isOpen }) => {
                     }))}
                     className="w-full h-2 bg-secondary-200 rounded-lg appearance-none cursor-pointer slider"
                   />
-                  <div className="text-sm text-secondary-500 mt-1">${localFilters.priceRange[1]}</div>
+                  <div className="text-sm text-secondary-500 mt-1">₹{localFilters.priceRange[1]}</div>
                 </div>
               </div>
               <div className="bg-gradient-to-r from-primary-100 to-accent-100 p-4 rounded-xl">
                 <div className="text-center text-secondary-700 font-medium">
-                  ${localFilters.priceRange[0]} - ${localFilters.priceRange[1]} per night
+                  ₹{localFilters.priceRange[0]} - ₹{localFilters.priceRange[1]} per night
                 </div>
               </div>
             </div>

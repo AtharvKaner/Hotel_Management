@@ -22,12 +22,20 @@ const hotelRoutes = require('./routes/hotels');
 const bookingRoutes = require('./routes/bookings');
 const wishlistRoutes = require('./routes/wishlist');
 const customerRoutes = require('./routes/customers');
+const authRoutes = require('./routes/auth');
+const adminRoutes = require('./routes/admin');
+const migrateRoutes = require('./routes/migrate');
+const roomRoutes = require('./routes/rooms');
 
 // Use routes
 app.use('/api/hotels', hotelRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 app.use('/api/customers', customerRoutes);
+app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/migrate', migrateRoutes);
+app.use('/api/rooms', roomRoutes);
 
 // Root endpoint
 app.get('/', (req, res) => {
@@ -62,8 +70,28 @@ app.use((req, res) => {
   });
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-  console.log(`Environment: ${process.env.NODE_ENV}`);
-});
+// Start server with automatic port fallback if EADDRINUSE
+const MAX_PORT_TRIES = 10;
+
+function startServer(port, triesLeft = MAX_PORT_TRIES) {
+  const server = app
+    .listen(port, () => {
+      console.log(`Server is running on port ${port}`);
+      console.log(`Environment: ${process.env.NODE_ENV}`);
+    })
+    .on('error', (err) => {
+      if (err && err.code === 'EADDRINUSE' && triesLeft > 0) {
+        const nextPort = port + 1;
+        console.warn(
+          `Port ${port} is already in use. Trying port ${nextPort}... (${triesLeft - 1} more attempts)`
+        );
+        setTimeout(() => startServer(nextPort, triesLeft - 1), 500);
+      } else {
+        console.error('Failed to start server:', err);
+        process.exit(1);
+      }
+    });
+  return server;
+}
+
+startServer(Number(PORT));

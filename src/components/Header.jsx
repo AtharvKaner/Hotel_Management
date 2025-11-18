@@ -1,10 +1,33 @@
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
 
 function Header({ wishlistCount = 0, onOpenWishlist }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    // Check if user is logged in
+    const checkUser = () => {
+      const loggedInUser = localStorage.getItem('user');
+      if (loggedInUser) {
+        setUser(JSON.parse(loggedInUser));
+      } else {
+        setUser(null);
+      }
+    };
+    
+    checkUser();
+    // Re-check when location changes (after navigation)
+  }, [location]);
 
   const handleHomeClick = () => {
+    navigate('/');
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('user');
+    setUser(null);
     navigate('/');
   };
 
@@ -33,6 +56,14 @@ function Header({ wishlistCount = 0, onOpenWishlist }) {
             >
               Home
             </button>
+            {user && (
+              <button 
+                onClick={() => navigate('/my-bookings')}
+                className={`font-medium ${location.pathname === '/my-bookings' ? 'text-blue-600' : 'text-gray-700 hover:text-blue-600'}`}
+              >
+                My Bookings
+              </button>
+            )}
             {['Destinations', 'Deals', 'Contact'].map((item) => (
               <a 
                 key={item}
@@ -75,12 +106,32 @@ function Header({ wishlistCount = 0, onOpenWishlist }) {
               )}
             </button>
             
-            <button className="btn-primary flex items-center space-x-1">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-              <span>Sign In</span>
-            </button>
+            {user ? (
+              <div className="flex items-center space-x-3">
+                <span className="text-sm text-gray-700 hidden lg:block">
+                  Welcome, <span className="font-medium">{user.username}</span>
+                </span>
+                <button 
+                  onClick={handleLogout}
+                  className="btn-primary flex items-center space-x-1"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                  </svg>
+                  <span>Logout</span>
+                </button>
+              </div>
+            ) : (
+              <button 
+                onClick={() => navigate('/login')}
+                className="btn-primary flex items-center space-x-1"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                <span>Sign In</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

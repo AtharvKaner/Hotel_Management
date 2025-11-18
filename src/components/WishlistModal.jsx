@@ -82,7 +82,7 @@ const WishlistModal = ({ wishlist, onClose, isOpen, onToggleWishlist, onBook }) 
 
                     {/* Price badge */}
                     <div className="absolute top-3 right-3 bg-gradient-to-r from-primary-600 to-accent-600 text-white px-3 py-1 rounded-full text-sm font-bold shadow-lg">
-                      ${hotel.price}/night
+                      ₹{hotel.price}/night
                     </div>
                   </div>
 

@@ -234,7 +234,7 @@ function HotelDetails({ toggleWishlist, isInWishlist }) {
                 {/* Price */}
                 <div className="mb-6">
                   <div className="text-center p-4 bg-blue-50 rounded border border-blue-200">
-                    <div className="text-2xl font-bold text-blue-600">${hotel.price}</div>
+                    <div className="text-2xl font-bold text-blue-600">₹{hotel.price}</div>
                     <div className="text-gray-600 text-sm">per night</div>
                   </div>
                 </div>
@@ -334,17 +334,17 @@ function HotelDetails({ toggleWishlist, isInWishlist }) {
                               </svg>
                               <span>Up to {room.guests} guests</span>
                             </span>
-                          </div>
                         </div>
-                        <div className="text-center">
-                          <div className="text-2xl font-bold gradient-text mb-2">${room.price}</div>
-                          <div className="text-slate-600 text-sm mb-4">per night</div>
-                          <button
-                            onClick={() => handleBooking(room)}
-                            className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold py-2 px-6 rounded-xl shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300"
-                          >
-                            Select Room
-                          </button>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-2xl font-bold gradient-text mb-2">₹{room.price}</div>
+                        <div className="text-slate-600 text-sm mb-4">per night</div>
+                        <button
+                          onClick={() => handleBooking(room)}
+                          className="bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-semibold py-2 px-6 rounded-xl shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300"
+                        >
+                          Select Room
+                        </button>
                         </div>
                       </div>
                     </div>

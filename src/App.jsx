@@ -8,6 +8,10 @@ import BookingModal from './components/BookingModal';
 import ConfirmationModal from './components/ConfirmationModal';
 import FilterModal from './components/FilterModal';
 import WishlistModal from './components/WishlistModal';
+import Login from './components/Login';
+import AdminDashboard from './components/AdminDashboard';
+import HotelsWithRooms from './components/HotelsWithRooms';
+import CustomerDashboard from './components/CustomerDashboard';
 import { hotelAPI } from './services/api';
 
 function HotelList({ wishlist, toggleWishlist, isInWishlist, showWishlist, setShowWishlist }) {
@@ -17,7 +21,7 @@ function HotelList({ wishlist, toggleWishlist, isInWishlist, showWishlist, setSh
   const [confirmedBooking, setConfirmedBooking] = useState(null);
   const [sortBy, setSortBy] = useState('recommended');
   const [filters, setFilters] = useState({
-    priceRange: [0, 1000],
+    priceRange: [0, 20000],
     rating: 0,
     amenities: [],
     location: ''
@@ -149,6 +153,14 @@ function HotelList({ wishlist, toggleWishlist, isInWishlist, showWishlist, setSh
   };
 
   const handleBook = (hotel) => {
+    // Check if user is logged in
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    if (!user.customerId) {
+      // Redirect to login page
+      alert('Please login to book a room');
+      window.location.href = '/login';
+      return;
+    }
     setSelectedHotel(hotel);
   };
 
@@ -424,6 +436,22 @@ function App() {
                 isInWishlist={isInWishlist}
               />
             } 
+          />
+          <Route 
+            path="/login" 
+            element={<Login />} 
+          />
+          <Route 
+            path="/admin" 
+            element={<AdminDashboard />} 
+          />
+          <Route 
+            path="/hotels-rooms" 
+            element={<HotelsWithRooms />} 
+          />
+          <Route 
+            path="/my-bookings" 
+            element={<CustomerDashboard />} 
           />
         </Routes>
 
